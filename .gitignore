@@ -1,0 +1,9 @@
+# Music and playlists
+*.mp3
+*.wav
+*.aif
+*.aiff
+*.flac
+*.m4a
+*.ogg
+*.m3u8
