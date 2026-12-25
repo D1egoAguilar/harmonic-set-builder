@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Ordenador de sets DJ</title>
+<meta name="description" content="Lee una carpeta de canciones, obtiene BPM y tonalidad Camelot y arma un set con mezcla armónica. Exporta M3U8 para rekordbox.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b1420);--ink:light-dark(#21152a,#f4edf6);--mut:light-dark(#6b5d75,#b5a6bd);--line:light-dark(#e2d9e6,#3c3044);--field:light-dark(#f4eef6,#2a2031);--go:light-dark(#5a1a78,#e3b8f5);--goink:light-dark(#fff,#261030);--bad:light-dark(#b3131f,#ff8f8a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Familjen Grotesk",system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--field);padding:0 14px}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.4;cursor:default}
+.go{background:var(--go);color:var(--goink);border-color:var(--go)}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:24px max(4vw,16px) 18px;max-width:1300px;margin:auto}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0 0 8px}
+header p{margin:0 0 16px;color:var(--mut);max-width:65ch}
+.acts{display:flex;flex-wrap:wrap;gap:10px}
+#status{margin:14px 0 0;min-height:24px;color:var(--ink)}
+progress{width:100%;height:8px;accent-color:var(--go);display:block;margin-top:8px}
+</style>
+<header id="drop">
+<h1>Ordenador de sets</h1>
+<p>Elige tu carpeta de música. Se lee el BPM y la tonalidad de cada canción y se arma el orden. Tu música no se sube a ningún lado: todo pasa en tu navegador.</p>
+<div class="acts"><button class="go" id="bdir">Elegir carpeta</button><button id="bfiles">Elegir canciones</button><button id="stop" hidden>Detener</button></div>
+<input type="file" id="fdir" webkitdirectory multiple hidden><input type="file" id="ffiles" accept="audio/*,.mp3,.wav,.flac,.m4a,.aac,.aif,.aiff,.ogg" multiple hidden>
+<p id="status" role="status"></p><progress id="prog" hidden></progress>
+</header>
+<style>
+main{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:32px;padding:8px max(4vw,16px) 48px;max-width:1300px;margin:auto;align-items:start}
+#side{position:sticky;top:12px}
+#wheel{width:100%;max-width:460px;display:block;margin:auto}
+#wheel text{font-weight:700;text-anchor:middle;dominant-baseline:central}
+#sum{font-size:19px;font-weight:600;text-align:center;margin:8px 0 0}
+#side label{display:flex;gap:10px;align-items:center;min-height:44px;line-height:1.3}#side label:last-child{margin-top:8px}#side input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--go);flex:none}
+.opt{border-top:1px solid var(--line);margin-top:16px;padding-top:10px}
+.opt select{width:100%}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}#side{position:static}#wheel{max-width:340px}}
+</style>
+<main>
+<section id="side">
+<svg id="wheel" viewBox="-210 -210 420 420" role="img" aria-label="Recorrido del set en la rueda Camelot"></svg>
+<p id="sum"></p>
+<div class="opt">
+<label for="prio">Si no se puede todo, respetar primero</label>
+<select id="prio"><option value="key">La tonalidad (el BPM puede bajar un poco)</option><option value="bpm">El BPM (puede haber choques de tonalidad)</option></select>
+<label><input type="checkbox" id="rel"> Permitir también A↔B del mismo número (8A con 8B)</label>
+</div>
+</section>
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px}
+#list{list-style:none;margin:0;padding:0}
+#list li{display:grid;grid-template-columns:28px 44px minmax(0,1fr) 84px 84px auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+#list .n{color:var(--mut);text-align:right}
+#list .t{overflow-wrap:anywhere;line-height:1.25}#list .t b{display:block;font-weight:600}
+#list small{font-size:14px;color:var(--mut)}#list .bad{color:var(--bad);font-weight:700}
+#list button{padding:0;width:44px;font-size:15px}
+#list select,#list input{width:100%;padding:0 6px;text-align:center;font-weight:700}
+#list select{color:#1c1024;border-color:transparent}#list option{background:#fff;color:#1c1024}
+.mv{display:flex;gap:4px}
+@media(max-width:1080px){#list li{grid-template-columns:24px 44px minmax(0,1fr) 78px 78px}.mv{grid-column:3/-1}}
+@media(max-width:480px){#list li{grid-template-columns:22px 44px minmax(0,1fr) minmax(0,1fr)}#list .t{grid-column:3/-1}#list select{grid-column:3}.mv{grid-column:3/-1}}
+#export{border-top:1px solid var(--line);margin-top:20px;padding-top:18px}
+h2{font-size:24px;line-height:1.1;margin:0 0 10px}#export input{width:100%;text-align:left}
+#export .bar{margin-top:12px}#export p{color:var(--mut);margin:6px 0}
+</style>
+<section>
+<div class="bar"><button class="go" id="sort">Ordenar</button><button id="undo" disabled>Deshacer</button><button id="clear">Vaciar lista</button></div>
+<p id="demo">Estás viendo canciones de ejemplo. Al elegir tu carpeta se reemplazan.</p>
+<ol id="list"></ol>
+<audio id="au"></audio>
+<div id="export">
+<h2>Pasar a rekordbox</h2>
+<label for="name">Nombre de la playlist</label><input id="name" value="Mi set">
+<label for="base">Ruta de la carpeta que elegiste</label><input id="base" placeholder="C:\Users\TuUsuario\Music\MiCarpeta" autocomplete="off" spellcheck="false">
+<p>El navegador no puede ver la ruta completa, por eso hay que pegarla. En Windows: Shift + clic derecho en la carpeta, «Copiar como ruta de acceso».</p>
+<div class="bar"><button class="go" id="m3u">Descargar M3U8</button><button id="copy">Copiar lista</button></div>
+<p>En rekordbox: Archivo, Importar, Importar Playlist.</p>
+<p id="exmsg" role="status"></p>
+</div>
+</section>
+</main>
+<script>
+{
+/* ---------- análisis de audio (corre en un worker) ---------- */
+function analyze(x,sr){
+  const fft=(re,im)=>{const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+    for(let L=2;L<=n;L<<=1){const h=L>>1,a=-2*Math.PI/L;for(let k=0;k<h;k++){const c=Math.cos(a*k),s=Math.sin(a*k);for(let i=k;i<n;i+=L){const j=i+h,p=re[j]*c-im[j]*s,q=re[j]*s+im[j]*c;re[j]=re[i]-p;im[j]=im[i]-q;re[i]+=p;im[i]+=q}}}};
+  const hann=n=>Float32Array.from({length:n},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/n));
+  /* BPM: cambios de energía por banda, autocorrelación y afinado fino */
+  const N=1024,H=256,w=hann(N),F=Math.floor((x.length-N)/H);
+  if(F<400)return null;
+  const env=new Float64Array(F),B=24,prev=new Float64Array(B),edge=Array.from({length:B+1},(_,i)=>Math.round(2*Math.pow(230,i/B)));
+  const re=new Float64Array(N),im=new Float64Array(N);
+  for(let f=0;f<F;f++){for(let i=0;i<N;i++){re[i]=x[f*H+i]*w[i];im[i]=0}fft(re,im);let s=0;
+    for(let b=0;b<B;b++){let e=0;for(let k=edge[b];k<Math.max(edge[b+1],edge[b]+1);k++)e+=re[k]*re[k]+im[k]*im[k];const l=Math.log(1e-4+e);if(f&&l>prev[b])s+=(l-prev[b])*(b<6?2:1);prev[b]=l}env[f]=s}
+  const fps=sr/H,W=Math.round(fps*.5);let run=0;const o=new Float64Array(F);
+  for(let f=0;f<F+W;f++){if(f<F)run+=env[f];if(f>=2*W)run-=env[f-2*W];const c=f-W;if(c>=0)o[c]=Math.max(0,env[c]-run/(2*W))}
+  const mu=o.reduce((a,b)=>a+b,0)/F;for(let f=0;f<F;f++)o[f]-=mu;
+  const M=Math.min(F-1,Math.ceil(fps*60/68*8)+2),ac=new Float64Array(M+1);
+  for(let l=0;l<=M;l++){let s=0;for(let f=0;f+l<F;f++)s+=o[f]*o[f+l];ac[l]=s/(F-l)}
+  const at=l=>{const i=Math.floor(l);return ac[i]+(ac[i+1]-ac[i])*(l-i)};
+  let best=0,bpm=0;
+  for(let b=70;b<=180;b+=.25){const l=fps*60/b;let s=0;for(const[k,g]of[[1,1],[2,1],[4,1.6],[8,1.6]])s+=g*at(Math.min(l*k,M-1));
+    s*=Math.exp(-.5*Math.pow(Math.log2(b/122)/.95,2));if(s>best){best=s,bpm=b}}
+  let bm=-1,fine=bpm;
+  for(let b=bpm-1.2;b<=bpm+1.2;b+=.02){let m=0;for(const h of[1,2]){let c=0,s=0;const a=2*Math.PI*h*b/60/fps,ca=Math.cos(a),sa=Math.sin(a);let p=1,q=0;for(let f=0;f<F;f++){c+=o[f]*p;s+=o[f]*q;const t=p*ca-q*sa;q=p*sa+q*ca;p=t}m+=Math.hypot(c,s)}if(m>bm){bm=m;fine=b}}
+  if(Math.abs(fine-Math.round(fine))<.13)fine=Math.round(fine);
+  /* Tonalidad: picos del espectro por nota contra perfiles mayor y menor */
+  const K=8192,kw=hann(K),kr=new Float64Array(K),ki=new Float64Array(K),ch=new Float64Array(12),lo=Math.ceil(60*K/sr),hi=Math.floor(1800*K/sr);
+  const hops=Math.max(1,Math.floor((x.length-K)/Math.min(400,Math.floor((x.length-K)/4096)||1)));
+  const tun=[];const frames=[];
+  for(let p=0;p+K<=x.length;p+=hops){for(let i=0;i<K;i++){kr[i]=x[p+i]*kw[i];ki[i]=0}fft(kr,ki);const m=new Float64Array(hi+3);let mx=0;for(let k=lo-1;k<=hi+1;k++){m[k]=Math.hypot(kr[k],ki[k]);if(m[k]>mx)mx=m[k]}
+    if(mx<1e-3)continue;const pk=[];
+    for(let k=lo;k<=hi;k++)if(m[k]>m[k-1]&&m[k]>=m[k+1]&&m[k]>mx*.02){const a=m[k-1],c=m[k+1],d=.5*(a-c)/(a-2*m[k]+c),n=69+12*Math.log2((k+d)*sr/K/440);pk.push([n,Math.sqrt(m[k]/mx)]);if(n>50){const r=2*Math.PI*n;tun.push([Math.cos(r)*m[k]/mx,Math.sin(r)*m[k]/mx])}}
+    frames.push(pk)}
+  const off=Math.atan2(tun.reduce((s,v)=>s+v[1],0),tun.reduce((s,v)=>s+v[0],0))/(2*Math.PI);
+  for(const pk of frames){const c=new Float64Array(12);for(const[n,g]of pk){const v=n-off,r=Math.round(v),d=Math.abs(v-r);if(d<.35)c[((r%12)+12)%12]+=g*(1-d)}const t=Math.max(...c);if(t>0)for(let i=0;i<12;i++)ch[i]+=c[i]/t}
+  const P=[[7.239,3.504,3.584,2.845,5.819,4.559,2.448,6.995,3.391,4.556,4.074,4.459],[7.003,3.143,4.359,5.404,3.672,4.089,3.907,6.200,3.634,2.872,5.355,3.832]];
+  const cor=(a,b)=>{const ma=a.reduce((s,v)=>s+v)/12,mb=b.reduce((s,v)=>s+v)/12;let n=0,p=0,q=0;for(let i=0;i<12;i++){n+=(a[i]-ma)*(b[i]-mb);p+=(a[i]-ma)**2;q+=(b[i]-mb)**2}return n/Math.sqrt(p*q||1)};
+  let kb=-2,key=null;for(let r=0;r<12;r++)for(let m=0;m<2;m++){const s=cor(Array.from({length:12},(_,i)=>ch[(i+r)%12]),P[m])+m*.03;if(s>kb){kb=s;key=[r,m]}}
+  const maj=r=>(r*7+7)%12+1,num=key[1]?maj((key[0]+3)%12):maj(key[0]);
+  return{bpm:Math.round(fine*10)/10,key:num+(key[1]?'A':'B')};
+}
+/* ---------- etiquetas del archivo ---------- */
+function parseKey(s){
+  if(!s)return null;s=String(s).trim().replace('♯','#').replace('♭','b');
+  let m=s.match(/^0?(\d{1,2})\s*([ABab])\b/);if(m&&+m[1]>=1&&+m[1]<=12)return +m[1]+m[2].toUpperCase();
+  m=s.match(/^0?(\d{1,2})\s*([md])$/i);if(m&&+m[1]>=1&&+m[1]<=12)return (+m[1]+6)%12+1+(m[2].toLowerCase()=='m'?'A':'B');
+  m=s.match(/^([A-Ga-g])\s*(#|b|sharp|flat)?\s*(.*)$/i);if(!m)return null;
+  const q=m[3].trim();if(q&&!/^(m|min|minor|maj|major|menor|mayor)$/i.test(q))return null;
+  const min=q=='m'||/^(min|menor)/i.test(q);let r={c:0,d:2,e:4,f:5,g:7,a:9,b:11}[m[1].toLowerCase()];
+  if(/#|sharp/i.test(m[2]||''))r++;else if(m[2])r--;r=(r+12)%12;
+  const maj=r=>(r*7+7)%12+1;return min?maj((r+3)%12)+'A':maj(r)+'B';
+}
+const parseBpm=s=>{const v=parseFloat(String(s??'').replace(',','.'));return v>=40&&v<=260?Math.round(v*10)/10:null};
+const bytes=async(f,a,n)=>new Uint8Array(await f.slice(a,a+n).arrayBuffer());
+const asc=(b,i,n)=>String.fromCharCode(...b.subarray(i,i+n));
+const u32=(b,i)=>((b[i]<<24)|(b[i+1]<<16)|(b[i+2]<<8)|b[i+3])>>>0,u32l=(b,i)=>((b[i+3]<<24)|(b[i+2]<<16)|(b[i+1]<<8)|b[i])>>>0,syn=(b,i)=>b[i]<<21|b[i+1]<<14|b[i+2]<<7|b[i+3];
+async function id3(f,at){
+  const h=await bytes(f,at,10);if(h.length<10||asc(h,0,3)!='ID3')return{};
+  const v=h[3],b=await bytes(f,at+10,Math.min(syn(h,6),2e7)),t={};let i=h[5]&64?(v==4?syn(b,0):u32(b,0)+4):0;const L=v==2?3:4,HD=v==2?6:10;
+  while(i+HD<b.length&&b[i]){const id=asc(b,i,L),n=v==2?b[i+3]<<16|b[i+4]<<8|b[i+5]:v==4?syn(b,i+4):u32(b,i+4);if(n<0||i+HD+n>b.length)break;
+    if(id[0]=='T'&&n>1){const e=b[i+HD],d=b.subarray(i+HD+1,i+HD+n);t[id]=new TextDecoder(['windows-1252','utf-16','utf-16be','utf-8'][e]||'utf-8').decode(d).split('\0')[0].trim()}i+=HD+n}
+  return{title:t.TIT2||t.TT2,artist:t.TPE1||t.TP1,bpm:t.TBPM||t.TBP,key:t.TKEY||t.TKE};
+}
+async function vorbis(b){const t={};let i=4+u32l(b,0),n=u32l(b,i);i+=4;while(n-->0&&i+4<b.length){const l=u32l(b,i),s=new TextDecoder().decode(b.subarray(i+4,i+4+l)),e=s.indexOf('=');t[s.slice(0,e).toUpperCase()]=s.slice(e+1);i+=4+l}
+  return{title:t.TITLE,artist:t.ARTIST,bpm:t.BPM||t.TEMPO,key:t.INITIALKEY||t['INITIAL KEY']||t.KEY}}
+async function mp4(f){
+  const out={};
+  const walk=async(a,end)=>{while(a+8<=end){const h=await bytes(f,a,16);if(h.length<8)return;let n=u32(h,0),hd=8;const id=asc(h,4,4);if(n==1){n=u32(h,8)*2**32+u32(h,12);hd=16}if(n==0)n=end-a;if(n<hd)return;
+    if(id=='moov'||id=='udta'||id=='ilst')await walk(a+hd,a+n);else if(id=='meta')await walk(a+hd+4,a+n);
+    else if(['\xa9nam','\xa9ART','tmpo','----'].includes(id)&&n<5000){const b=await bytes(f,a+hd,n-hd);let i=0,nm='',d=null;while(i+8<b.length){const l=u32(b,i),k=asc(b,i+4,4);if(l<8)break;if(k=='name')nm=asc(b,i+12,l-12);if(k=='data')d=b.subarray(i+16,i+l);i+=l}
+      if(d){const s=new TextDecoder().decode(d);if(id=='\xa9nam')out.title=s;else if(id=='\xa9ART')out.artist=s;else if(id=='tmpo')out.bpm=d.length>1?d[0]<<8|d[1]:d[0];else if(/^(initial ?key|key)$/i.test(nm))out.key=s;else if(/^bpm$/i.test(nm))out.bpm=s}}
+    a+=n}};
+  await walk(0,f.size);return out;
+}
+async function tags(f){
+  const h=await bytes(f,0,12),m=asc(h,0,4);
+  if(m.startsWith('ID3'))return id3(f,0);
+  if(m=='fLaC'){let a=4;for(;;){const b=await bytes(f,a,4),n=b[1]<<16|b[2]<<8|b[3];if(b.length<4)return{};if((b[0]&127)==4)return vorbis(await bytes(f,a+4,n));if(b[0]&128)return{};a+=4+n}}
+  if(m=='RIFF'||m=='FORM'){let a=12;while(a+8<f.size){const b=await bytes(f,a,8),n=m=='RIFF'?u32l(b,4):u32(b,4);if(/^id3 $/i.test(asc(b,0,4)))return id3(f,a+8);a+=8+n+(n&1)}return{}}
+  if(asc(h,4,4)=='ftyp')return mp4(f);return{};
+}
+/* ---------- orden ---------- */
+const kn=k=>+k.slice(0,-1),kl=k=>k.slice(-1);
+function rel(a,b,ab){if(!a||!b)return'?';const d=(kn(b)-kn(a)+12)%12;if(kl(a)==kl(b))return d==0?'0':d==1?'+1':d==11?'-1':'x';return d==0&&ab?'ab':'x'}
+function arrange(A,o){ /* las que no tienen datos completos van al final */
+  return[...arrange0(A.filter(t=>t.bpm&&t.key),o),...A.filter(t=>!(t.bpm&&t.key))];
+}
+function arrange0(T,{ab,prio}){
+  const n=T.length;if(n<2)return T.slice();
+  const clash=prio=='key'?90:6,C=new Float64Array(n*n);
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){const d=(T[j].bpm||120)-(T[i].bpm||120),r=rel(T[i].key,T[j].key,ab);
+    C[i*n+j]=(r=='x'||r=='?'?clash:0)+(d<0?-d*4+d*d*.6:d>6?(d-6)*2:0)}
+  const c=(a,b)=>a<0||b<0?0:C[a*n+b],cost=p=>{let s=0;for(let i=1;i<n;i++)s+=C[p[i-1]*n+p[i]];return s};
+  const byB=[...T.keys()].sort((a,b)=>(T[a].bpm||120)-(T[b].bpm||120));
+  let best=byB.slice(),bc=cost(best);
+  for(const s of byB.slice(0,40)){const left=new Set(byB);left.delete(s);const p=[s];while(left.size){let q=-1,m=1e9;const l=p[p.length-1];for(const j of left){const v=C[l*n+j]+Math.max(0,(T[j].bpm||120)-(T[l].bpm||120))*1.5;if(v<m)m=v,q=j}p.push(q);left.delete(q)}const v=cost(p);if(v<bc)bc=v,best=p}
+  /* recocido: mover bloques de 1 a 4 canciones o intercambiar dos */
+  let p=best.slice(),cur=bc;const t0=performance.now(),ms=Math.min(2500,300+n*15);let seed=7;const R=m=>{seed=(seed*1103515245+12345)&0x7fffffff;return Math.floor(seed/0x80000000*m)};
+  for(let it=0,T0=30,tp=T0;n>2;it++){if(!(it&255)){const u=(performance.now()-t0)/ms;if(u>=1)break;tp=T0*Math.pow(.01,u)}
+    const L=1+R(Math.min(4,n-1)),i=R(n-L+1),g=i+L;let j=R(n-L+1);if(j==i)continue;const to=j<i?j:j+L;
+    const a=i?p[i-1]:-1,b=p[i],e=p[g-1],z=g<n?p[g]:-1,u=to?p[to-1]:-1,v=to<n?p[to]:-1;
+    const d=c(a,z)+c(u,b)+c(e,v)-c(a,b)-c(e,z)-c(u,v);
+    if(d<=0||R(1e6)/1e6<Math.exp(-d/tp)){const s=p.splice(i,L);p.splice(j,0,...s);cur+=d;if(cur<bc-1e-9){bc=cur;best=p.slice()}}}
+  return best.map(i=>T[i]);
+}
+/* ---------- pantalla ---------- */
+const $=i=>document.getElementById(i),store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const KEYS=[...Array(24)].map((_,i)=>(i>>1)+1+(i&1?'B':'A')),col=k=>k?`hsl(${(kn(k)*30+130)%360} ${kl(k)=='A'?'62% 74%':'78% 64%'})`:'#ccc';
+const EXT=/\.(mp3|wav|flac|m4a|aac|aiff?|ogg|opus)$/i;
+let id=0,demo=false,hist=[],busy=false,halt=false,playing=null,url=null;
+let list=store.get('set-list',null);
+if(list?.length)list.forEach(t=>t.id=++id);
+else{demo=true;list=[[118,'7A'],[120,'8A'],[121,'8A'],[122,'9A'],[122,'10A'],[123,'9A'],[124,'8A'],[125,'7A'],[126,'7A'],[126,'6A'],[128,'5A'],[128,'6A']].map(([bpm,key],i)=>({id:++id,title:'Canción de ejemplo '+(i+1),artist:'',bpm,key,path:'ejemplo'+(i+1)+'.mp3',src:'ejemplo'}))}
+const opts=()=>({ab:$('rel').checked,prio:$('prio').value});
+const save=()=>{if(!demo)store.set('set-list',list.map(({file,...t})=>t));store.set('set-opt',{...opts(),base:$('base').value,name:$('name').value})};
+const push=()=>{hist.push(list.map(t=>({...t})));if(hist.length>50)hist.shift()};
+function wheel(){
+  const pt=(k,r)=>{const a=(kn(k)*30-90)*Math.PI/180;return[r*Math.cos(a),r*Math.sin(a)]},cnt={};list.forEach(t=>cnt[t.key]=(cnt[t.key]||0)+1);
+  let s='';for(const k of KEYS){const[r0,r1]=kl(k)=='A'?[92,144]:[147,200],a=(kn(k)*30-105)*Math.PI/180,b=a+Math.PI/6-.02,q=(r,t)=>(r*Math.cos(t)).toFixed(1)+' '+(r*Math.sin(t)).toFixed(1),[x,y]=pt(k,(r0+r1)/2);
+    s+=`<path d="M${q(r0,a)}A${r0} ${r0} 0 0 1 ${q(r0,b)}L${q(r1,b)}A${r1} ${r1} 0 0 0 ${q(r1,a)}Z" fill="${col(k)}" opacity="${cnt[k]?1:.28}"/><text x="${x}" y="${cnt[k]?y-7:y}" font-size="17" fill="${cnt[k]?'#1c1024':'var(--ink)'}">${k}</text>`+(cnt[k]?`<text x="${x}" y="${y+11}" font-size="13" fill="#1c1024">${cnt[k]}</text>`:'')}
+  const r=t=>pt(t.key,kl(t.key)=='A'?84:84);
+  for(let i=1;i<list.length;i++){const a=list[i-1],b=list[i];if(!a.key||!b.key||a.key==b.key)continue;const[x,y]=r(a),[u,v]=r(b),bad=rel(a.key,b.key,opts().ab)=='x';s+=`<line x1="${x}" y1="${y}" x2="${u}" y2="${v}" stroke="var(${bad?'--bad':'--ink'})" stroke-width="${bad?2:4}" stroke-linecap="round" ${bad?'stroke-dasharray="5 6"':''}/>`}
+  const b=list.map(t=>t.bpm).filter(Boolean);
+  s+=`<text y="-8" font-size="30" fill="var(--ink)">${b.length?Math.round(Math.min(...b))+'–'+Math.round(Math.max(...b)):'–'}</text><text y="20" font-size="15" fill="var(--mut)">BPM</text>`;
+  $('wheel').innerHTML=s;
+}
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const TXT={'0':'misma tonalidad','+1':'+1 tonalidad','-1':'−1 tonalidad',ab:'A↔B','x':'choca la tonalidad','?':'falta la tonalidad'};
+function draw(){
+  wheel();let bad=0;const ab=opts().ab;
+  $('list').replaceChildren(...list.map((t,i)=>{
+    const p=list[i-1],r=p&&rel(p.key,t.key,ab),x=r=='x'||r=='?';if(x)bad++;
+    const dif=p&&p.bpm&&t.bpm?t.bpm-p.bpm:0,note=!p?'Abre el set':TXT[r]+(dif?`, ${dif>0?'+':'−'}${Math.abs(Math.round(dif*10)/10)} BPM`:p.bpm&&t.bpm?', mismo BPM':', falta el BPM');
+    const sel=el('select',{id:'k'+t.id,ariaLabel:'Tonalidad de '+t.title},el('option',{value:'',textContent:'?'}),...KEYS.map(k=>el('option',{value:k,textContent:k})));sel.value=t.key||'';sel.style.background=col(t.key);sel.onchange=()=>{push();t.key=sel.value||null;t.src='a mano';draw()};
+    const inp=el('input',{id:'b'+t.id,type:'number',step:'0.1',min:40,max:260,value:t.bpm??'',ariaLabel:'BPM de '+t.title});inp.onchange=()=>{push();t.bpm=parseBpm(inp.value);t.src='a mano';draw()};
+    const b=(txt,lab,fn,dis)=>{const e=el('button',{textContent:txt,ariaLabel:lab+': '+t.title,title:lab,disabled:!!dis});e.onclick=fn;return e},edit=f=>()=>{push();f();draw()};
+    return el('li',{},el('span',{className:'n',textContent:i+1}),
+      b(playing==t.id?'❚❚':'▶',playing==t.id?'Pausar':'Escuchar',()=>play(t),!t.file),
+      el('div',{className:'t'},el('b',{textContent:t.title}),el('small',{textContent:[t.artist,t.src=='calculado'?'calculado':t.src=='a mano'?'corregido a mano':''].filter(Boolean).join(', ')+(t.artist||['calculado','a mano'].includes(t.src)?'. ':'')}),el('small',{className:x?'bad':'',textContent:note})),
+      sel,inp,el('div',{className:'mv'},b('÷2','BPM a la mitad',edit(()=>t.bpm=Math.round(t.bpm*5)/10),!t.bpm||t.bpm<80),b('×2','BPM al doble',edit(()=>t.bpm=Math.round(t.bpm*20)/10),!t.bpm||t.bpm>130),b('↑','Subir',edit(()=>list.splice(i-1,0,list.splice(i,1)[0])),!i),b('↓','Bajar',edit(()=>list.splice(i+1,0,list.splice(i,1)[0])),i==list.length-1),b('✕','Quitar de la lista',edit(()=>list.splice(i,1)))))}));
+  const g=Math.max(0,list.length-1);$('sum').textContent=list.length?`${list.length} ${list.length==1?'canción':'canciones'}, ${g-bad} de ${g} transiciones en tono`:'Lista vacía';
+  $('demo').hidden=!demo;$('undo').disabled=!hist.length||busy;$('sort').disabled=busy||list.length<2;$('clear').disabled=busy;save();
+}
+function play(t){const a=$('au');if(playing==t.id){a.pause();playing=null}else{if(url)URL.revokeObjectURL(url);a.src=url=URL.createObjectURL(t.file);a.onloadedmetadata=()=>{if(isFinite(a.duration))a.currentTime=a.duration*.3};a.play().catch(()=>{$('status').textContent='El navegador no pudo reproducir '+t.title;playing=null;draw()});playing=t.id}draw()}
+$('au').onended=()=>{playing=null;draw()};
+function sort(){push();list=arrange(list,opts());draw()}
+const wk=new Worker(URL.createObjectURL(new Blob([analyze.toString()+';onmessage=e=>{let r=null;try{r=analyze(e.data.x,e.data.sr)}catch{}postMessage(r)}'],{type:'text/javascript'})));
+/* Chrome no abre AIFF: se lee el PCM directo */
+async function aiff(f,SR){
+  const b=new DataView(await f.arrayBuffer()),id=i=>String.fromCharCode(b.getUint8(i),b.getUint8(i+1),b.getUint8(i+2),b.getUint8(i+3));let a=12,C,S,le=false;
+  while(a+8<=b.byteLength){const k=id(a),n=b.getUint32(a+4);if(k=='COMM'){const e=b.getUint16(a+16)&32767;C={ch:b.getUint16(a+8),bits:b.getUint16(a+14),sr:b.getUint32(a+18)*2**(e-16383-31)};if(n>=22){const t=id(a+26);if(t=='sowt')le=true;else if(t!='NONE')throw 0}}if(k=='SSND')S=[a+16+b.getUint32(a+8),n-8];a+=8+n+(n&1)}
+  const B=C.bits/8,fr=B*C.ch,N=Math.floor(Math.min(S[1],b.byteLength-S[0])/fr),st=C.sr/SR,M=Math.min(SR*120,Math.floor(N/st)-1),z=Math.floor((N-M*st)/2),x=new Float32Array(M);
+  const get=i=>{let v=0;for(let c=0;c<C.ch;c++){const p=S[0]+i*fr+c*B;v+=B==2?b.getInt16(p,le)/32768:B==3?b.getInt8(p+(le?2:0))/128+b.getUint8(p+1)/32768:b.getInt32(p,le)/2147483648}return v/C.ch};
+  for(let i=0;i<M;i++){const p=z+Math.floor(i*st),q=Math.max(p+1,z+Math.floor((i+1)*st));let v=0;for(let k=p;k<q;k++)v+=get(k);x[i]=v/(q-p)}
+  return x;
+}
+const ask=(x,sr)=>new Promise(r=>{wk.onmessage=e=>r(e.data);wk.postMessage({x,sr},[x.buffer])});
+async function listen(f){
+  if(/\.aiff?$/i.test(f.name))return ask(await aiff(f,22050),22050);
+  const SR=22050,buf=await new OfflineAudioContext(1,1,SR).decodeAudioData(await f.arrayBuffer()),n=Math.min(buf.length,SR*120),a=Math.floor((buf.length-n)/2),x=new Float32Array(n);
+  for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<n;i++)x[i]+=d[a+i]/buf.numberOfChannels}
+  return ask(x,SR);
+}
+async function load(files){
+  if(busy)return;const all=[...files].filter(f=>EXT.test(f.name)&&!f.name.startsWith('._'));
+  if(!all.length){$('status').textContent='No encontré canciones ahí (mp3, wav, flac, m4a, aiff, ogg).';return}
+  push();if(demo){list=[];demo=false}
+  busy=true;halt=false;$('stop').hidden=false;$('bdir').disabled=$('bfiles').disabled=true;$('prog').hidden=false;$('prog').max=all.length;
+  const cache=store.get('set-cache',{}),fail=[];let done=0;
+  for(const f of all){
+    if(halt)break;$('prog').value=done;$('status').textContent=`Leyendo ${done+1} de ${all.length}: ${f.name}`;
+    const path=f.webkitRelativePath||f.name,ck=f.name+'|'+f.size,old=list.find(t=>t.path==path);
+    if(old){old.file=f;done++;continue}
+    let g={};try{g=await tags(f)}catch{}
+    const t={id:++id,file:f,path,title:g.title||f.name.replace(EXT,''),artist:g.artist||'',bpm:parseBpm(g.bpm),key:parseKey(g.key),src:'etiqueta'};
+    if(!t.bpm||!t.key){let r=cache[ck];if(!r){try{r=await listen(f)}catch{}if(r){cache[ck]=r;store.set('set-cache',cache)}}
+      if(r){t.bpm??=r.bpm;t.key??=r.key;t.src='calculado'}else fail.push(f.name)}
+    list.push(t);done++;draw();
+  }
+  busy=false;$('stop').hidden=$('prog').hidden=true;$('stop').hidden=true;$('bdir').disabled=$('bfiles').disabled=false;
+  list=arrange(list,opts());draw();
+  $('status').textContent=(halt?`Detenido: ${done} de ${all.length} leídas.`:`Listo: ${done} ${done==1?'canción leída':'canciones leídas'}.`)+(fail.length?` No pude analizar ${fail.length}: ${fail.slice(0,5).join(', ')}${fail.length>5?'…':''}. Quedan al final: ponles BPM y tonalidad a mano y presiona Ordenar.`:'');
+}
+for(const[b,f]of[['bdir','fdir'],['bfiles','ffiles']]){$(b).onclick=()=>$(f).click();$(f).onchange=()=>{const x=[...$(f).files];$(f).value='';load(x)}}
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',async e=>{e.preventDefault();const out=[],en=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);
+  const walk=async n=>{if(n.isFile){const f=await new Promise((r,j)=>n.file(r,j));Object.defineProperty(f,'webkitRelativePath',{value:n.fullPath.slice(1)});out.push(f)}else{const rd=n.createReader();for(;;){const k=await new Promise((r,j)=>rd.readEntries(r,j));if(!k.length)break;for(const c of k)await walk(c)}}};
+  for(const n of en)await walk(n);if(out.length)load(out)});
+$('stop').onclick=()=>{halt=true;$('status').textContent='Deteniendo al terminar esta canción…'};
+$('sort').onclick=sort;$('undo').onclick=()=>{const h=hist.pop();if(h){list=h;demo=!!list.length&&list.every(t=>t.src=='ejemplo');draw()}};
+$('clear').onclick=()=>{push();list=[];demo=false;draw()};
+$('prio').onchange=$('rel').onchange=()=>{if(!busy)sort()};$('base').oninput=$('name').oninput=save;
+const full=t=>{let b=$('base').value.trim().replace(/^"|"$/g,'').replace(/[\\/]+$/,''),p=t.path;if(!b)return p.includes('/')?p.slice(p.indexOf('/')+1):p;const s=/\\|^[a-z]:/i.test(b)?'\\':'/';if(p.includes('/'))p=p.slice(p.indexOf('/')+1);return b+s+p.replaceAll('/',s)};
+const line=t=>(t.artist?t.artist+' - ':'')+t.title,m3u=()=>'#EXTM3U\r\n'+list.map(t=>`#EXTINF:-1,${line(t).replace(/[\r\n]+/g,' ')}\r\n${full(t)}`).join('\r\n')+'\r\n';
+$('m3u').onclick=()=>{const m=$('exmsg');if(demo||!list.length){m.textContent='Primero elige tus canciones.';return}if(!$('base').value.trim()){m.textContent='Pega antes la ruta de la carpeta, para que rekordbox encuentre las canciones.';$('base').focus();return}
+  const filename=($('name').value.trim()||'Mi set').replace(/[\\/:*?"<>|]/g,' ')+'.m3u8',data=new Blob([m3u()],{type:'audio/x-mpegurl'});
+  try{const a=el('a',{href:URL.createObjectURL(data),download:filename});a.click();m.textContent='Playlist descargada: '+filename}catch(e){m.textContent='No se guardó el archivo ('+(e?.code||e?.message||'cancelado')+').'}};
+$('copy').onclick=async()=>{const s=list.map((t,i)=>`${i+1}. ${line(t)} | ${t.bpm??'?'} BPM | ${t.key??'?'}`).join('\n');try{await navigator.clipboard.writeText(s);$('exmsg').textContent='Lista copiada.'}catch{$('exmsg').textContent='El navegador no dejó copiar.'}};
+const o=store.get('set-opt',{});$('rel').checked=!!o.ab;if(o.prio)$('prio').value=o.prio;if(o.base)$('base').value=o.base;if(o.name)$('name').value=o.name;
+draw();
+}
+</script>
+</body>
+</html>
